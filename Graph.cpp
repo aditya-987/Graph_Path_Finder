@@ -28,6 +28,16 @@ Graph::~Graph() {
 }
 
 
+Node* Graph::find_node( int name ) {
+    for( int i = 0; i < this->node_list_count; i++ ) {
+        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == name ) {
+            return this->node_list[i];
+        }
+    }
+    return nullptr;
+}
+
+
 void Graph::resize_node_list() {
     int new_size = this->node_list_size * 2;
     Node** new_array = new Node*[new_size](); 
@@ -72,17 +82,8 @@ void Graph::insert( int a , int b , double d , double s ) {
         throw illegal_exception();
     }
 
-    Node* node_a = nullptr;
-    Node* node_b = nullptr;
-
-    // Check if nodes exist and find them
-    for( int i = 0; i < this->node_list_count; i++ ) {
-        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == a ) {
-            node_a = this->node_list[i];
-        } else if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == b ) {
-            node_b = this->node_list[i];
-        }
-    }
+    Node* node_a = this->find_node( a );
+    Node* node_b = this->find_node( b );
 
     // Resize the node list if needed
     if( this->node_list_count >= this->node_list_size - 3 ) {
@@ -112,13 +113,12 @@ bool Graph::print( int a ) {
         throw illegal_exception();
     }
 
-    for( int i{0}; i < this->node_list_count; i++ ) {
-        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == a ) {
-            this->node_list[i]->print_node();
-            return true;
-        }
+    Node* node_a = this->find_node( a );
+    if( node_a != nullptr ) {
+        node_a->print_node();
+        return true;
     }
-    
+
     return false;
 }
 
@@ -133,21 +133,19 @@ bool Graph::delete_node( int a ) {
         return false;
     }
 
-    Node* node_to_delete = nullptr;
-    int index_to_delete = -1;
-
-    // Find the node and its index
-    for( int i{0}; i < this->node_list_count; i++ ) {
-        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == a ) {
-            node_to_delete = this->node_list[i];
-            index_to_delete = i;
-            break;
-        }
-    }
+    Node* node_to_delete = this->find_node( a );
 
     // If the node was not found, return false
     if( node_to_delete == nullptr ) {
         return false;
+    }
+
+    int index_to_delete = -1;
+    for( int i{0}; i < this->node_list_count; i++ ) {
+        if( this->node_list[i] == node_to_delete ) {
+            index_to_delete = i;
+            break;
+        }
     }
 
     // Iterate over all nodes and remove edges pointing to node 'a'
@@ -175,7 +173,61 @@ bool Graph::delete_node( int a ) {
 }
 
 
-void Graph::path( int a , int b ) { 
+void Graph::expand_neighbours( Path* current_path , Path_array* visited , Path_array* explored ) {
+    int last_node = current_path->get_last_node();
+    double current_weight = current_path->get_weight();
+    int current_count = current_path->get_count();
+
+    Node* current_node = this->find_node( last_node );
+    if( current_node == nullptr ) {
+        return;
+    }
+
+    // find edges and number of edges connected to the last node
+    Edge** current_edges = current_node->get_edge_list();
+    int current_edge_count = current_node->get_edge_count();
+    for( int i{0}; i < current_edge_count; i++ ) {
+        int end_node = current_edges[i]->get_end_node();
+        // if the end node of current edge is not in the visited array
+        if( ! visited->last_node_in_path_array( end_node ) ) {
+            // add new path to the explored array
+            Path* new_path = new Path( current_path->get_path(), current_count , end_node , current_weight + current_edges[i]->get_weight() );
+            explored->insert( new_path );
+        }
+    }
+}
+
+
+// Returns the winning path, or nullptr if none exists.
+// The returned pointer is still owned by 'explored' -- the caller must read it
+// BEFORE deleting the arrays, and must NOT delete it directly.
+Path* Graph::find_shortest( int a , int b , Path_array* visited , Path_array* explored ) {
+    explored->insert( new Path( a , 0 ) );
+
+    while( explored->get_count() != 0 ) {
+        // find min weight path in the explored array
+        Path* current_path = explored->min_weight_path();
+        if( current_path == nullptr || current_path->get_count() == 0 ) {
+            break;
+        }
+
+        //if last node is the target node, hand it back to the caller
+        if( current_path->get_last_node() == b ) {
+            return current_path;
+        }
+
+        // move current path to visited and remove it from explored
+        visited->insert( current_path );
+        explored->remove_path( current_path );
+
+        this->expand_neighbours( current_path , visited , explored );
+    }
+
+    return nullptr;
+}
+
+
+void Graph::path( int a , int b ) {
     if( a > 500000 || b > 500000 || a <= 0 || b <= 0 ) {
         throw illegal_exception();
     }
@@ -189,67 +241,18 @@ void Graph::path( int a , int b ) {
     Path_array* visited = new Path_array();
     Path_array* explored = new Path_array();
 
-    explored->insert( new Path( a , 0 ) );
+    Path* result = this->find_shortest( a , b , visited , explored );
 
-    while( explored != nullptr && explored->get_count() != 0 ) {
-        // find min weight path in the explored array
-        Path* current_path = explored->min_weight_path();
-        if( current_path == nullptr || current_path->get_count() == 0 ) {
-            break;
-        }
-        // extract last node and weight from current path
-        int last_node = current_path->get_last_node();
-        double current_weight = current_path->get_weight();
-        int current_count = current_path->get_count();
-
-        //if last node is the target node, print the path and release the memory allocated to visited and explored
-        if( last_node == b ) {
-            current_path->print();
-
-            delete visited;
-            delete explored;
-
-            return;
-        } else {
-            // move current path to visited and remove it from explored
-            visited->insert( current_path );
-            explored->remove_path( current_path );
-        }
-
-        Node* current_node = nullptr;
-        for( int i{0}; i < this->node_list_count; i++ ) {
-            // find node from the node array list
-            if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == last_node ) {
-                current_node = node_list[i];
-                break;
-            }
-        }
-
-        if( current_node != nullptr ) {
-            // find edges and number of edges connected to the last node
-            Edge** current_edges = current_node->get_edge_list();
-            int current_edge_count = current_node->get_edge_count();
-            for( int i{0}; i < current_edge_count; i++ ) {
-                int end_node = current_edges[i]->get_end_node();
-                // if the end node of current edge is not in the visited array
-                if( ! visited->last_node_in_path_array( end_node ) ) {
-                    // add new path to the explored array
-                    Path* new_path = new Path( current_path->get_path(), current_count , end_node , current_weight + current_edges[i]->get_weight() ); 
-                    explored->insert( new_path ); 
-                }
-            }
-        }
-
+    if( result != nullptr ) {
+        result->print();
+    } else {
+        //there is no connection between a and b
+        std::cout << "failure" << std::endl;
     }
 
-    //there is no connection between a and b
-    std::cout << "failure" << std::endl;
-    
     delete visited;
     delete explored;
-
-    return;  
-} 
+}
 
 
 bool Graph::traffic( int a , int b , double A ) {
@@ -264,13 +267,14 @@ bool Graph::traffic( int a , int b , double A ) {
     bool found_a = false;
     bool found_b = false;
 
-    for( int i{0}; i < this->node_list_count; i++ ) {
-        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == a ) {
-            found_a = this->node_list[i]->update_edge( b , A );
-        }
-        if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == b ) {
-            found_b = this->node_list[i]->update_edge( a , A );
-        }
+    Node* node_a = this->find_node( a );
+    Node* node_b = this->find_node( b );
+
+    if( node_a != nullptr ) {
+        found_a = node_a->update_edge( b , A );
+    }
+    if( node_b != nullptr ) {
+        found_b = node_b->update_edge( a , A );
     }
 
     if( found_a && found_b ) {
@@ -298,14 +302,8 @@ bool Graph::update( std::fstream& fin ) {
             continue; 
         }
 
-        Node* node_a = nullptr;
-
         //find node a
-        for( int i = 0; i < this->node_list_count; i++ ) {
-            if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == a ) {
-                node_a = this->node_list[i];
-            }
-        }
+        Node* node_a = this->find_node( a );
 
         //node was found
         if( node_a != nullptr ) {
@@ -339,64 +337,16 @@ void Graph::lowest( int a , int b ) {
     Path_array* visited = new Path_array();
     Path_array* explored = new Path_array();
 
-    explored->insert( new Path( a , 0 ) );
+    Path* result = this->find_shortest( a , b , visited , explored );
 
-    while( explored != nullptr && explored->get_count() != 0 ) {
-        // find min weight path in the explored array
-        Path* current_path = explored->min_weight_path();
-        if( current_path == nullptr || current_path->get_count() == 0 ) {
-            break;
-        }
-        // extract last node and weight from current path
-        int last_node = current_path->get_last_node();
-        double current_weight = current_path->get_weight();
-        int current_count = current_path->get_count();
-
-        //if last node is the target node, return weight of the path.
-        if( last_node == b ) {
-            std::cout << "lowest is " << current_weight << std::endl;
-
-            delete visited;
-            delete explored;
-
-            return;
-        } else {
-            // move current path to visited and remove it from explored
-            visited->insert( current_path );
-            explored->remove_path( current_path );
-        }
-
-        Node* current_node = nullptr;
-        for( int i{0}; i < this->node_list_count; i++ ) {
-            // find node from the node array list
-            if( this->node_list[i] != nullptr && this->node_list[i]->get_name() == last_node ) {
-                current_node = node_list[i];
-                break;
-            }
-        }
-
-        if( current_node != nullptr ) {
-            // find edges and number of edges connected to the last node
-            Edge** current_edges = current_node->get_edge_list();
-            int current_edge_count = current_node->get_edge_count();
-            for( int i{0}; i < current_edge_count; i++ ) {
-                int end_node = current_edges[i]->get_end_node();
-                // if the end node of current edge is not in the visited array
-                if( ! visited->last_node_in_path_array( end_node ) ) {
-                    // add new path to the explored array
-                    Path* new_path = new Path( current_path->get_path(), current_count , end_node , current_weight + current_edges[i]->get_weight() ); 
-                    explored->insert( new_path ); 
-                }
-            }
-        }
+    if( result != nullptr ) {
+        std::cout << "lowest is " << result->get_weight() << std::endl;
+    } else {
+        //there is no connection between a and b
+        std::cout << "failure" << std::endl;
     }
 
-    //there is no connection between a and b
-    std::cout << "failure" << std::endl;
-    
     delete visited;
     delete explored;
-
-    return;
 }
 

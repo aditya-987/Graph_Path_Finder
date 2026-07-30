@@ -1,11 +1,18 @@
 #include "Node.hpp"
 #include <fstream>
 
+class Path;
+class Path_array;
+
 class Graph {
     private:
         Node** node_list;
         int node_list_size;
         int node_list_count;
+
+        Node* find_node( int name );
+        Path* find_shortest( int a , int b , Path_array* visited , Path_array* explored );
+        void expand_neighbours( Path* current_path , Path_array* visited , Path_array* explored );
 
     public:
         Graph();
